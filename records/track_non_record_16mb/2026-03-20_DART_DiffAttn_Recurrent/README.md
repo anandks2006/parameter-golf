@@ -1,5 +1,7 @@
 # DART: Differential Attention Recurrent Transformer
 
+> **Artifact note:** The committed `train_log.txt` is empty (0 bytes). The reported step-by-step results and final score are author-recorded in this README and `submission.json`, not independently verifiable from a committed training log. See [ARTIFACT_STATUS.md](ARTIFACT_STATUS.md) for the reproducibility limitations.
+
 **Author:** Anand K S (https://github.com/anandks2006)  
 **Institution:** Independent, Kerala, India  
 **Track:** Non-record (unlimited compute)  
@@ -149,5 +151,5 @@ evaluated at full scale.
 |---|---|
 | `train_gpt.py` | Training script |
 | `submission.json` | Scores and metadata |
-| `train_log.txt` | Full training log |
+| `train_log.txt` | Empty placeholder (0 bytes; not a training log) |
 | `README.md` | This document |
