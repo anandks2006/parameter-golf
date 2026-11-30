@@ -127,6 +127,19 @@ This is a proposed configuration only. It has not been established by the commit
 | `train_log.txt` | Present but empty; does not substantiate the reported step-by-step trace |
 | `README.md` | Experiment description and limitations |
 
+## CPU smoke ablations (new)
+
+The repository includes `ablation_cpu.py`, a small, deterministic CPU experiment that instantiates the **actual DART `RLM` implementation** for 1, 4, 8, and 16 loops. It trains each variant for a few steps on the same seeded synthetic token sequences, measures initial/final held-out cross-entropy in **nats**, and checks the int8 quantize/dequantize roundtrip.
+
+```bash
+cd records/track_non_record_16mb/2026-03-20_DART_DiffAttn_Recurrent
+python ablation_cpu.py --loops 1 4 8 16 --steps 3 --seeds 1337 --output dart_cpu_ablation.json
+```
+
+Requirements: Python, PyTorch, NumPy and SentencePiece. It does not require a GPU, FineWeb shards, or a tokenizer file. It uses AdamW for smoke-test simplicity rather than the original Muon training schedule.
+
+**Interpretation:** This checks execution, gradients, finite loss, and serialization/quantization behavior for multiple loop counts. Synthetic random tokens have no natural-language structure; differences in their losses do **not** establish model quality, language-model BPB, superiority of recurrence, or the feasibility of full-scale training. Training time on CPU does not predict T4/H100 throughput. The output is intentionally written to a local JSON file rather than committed as a purported benchmark result.
+
 ## Next experiments
 
 To make the architectural claims testable, run controlled comparisons with the same dataset, tokenizer, token budget, evaluation procedure, and seed policy:
