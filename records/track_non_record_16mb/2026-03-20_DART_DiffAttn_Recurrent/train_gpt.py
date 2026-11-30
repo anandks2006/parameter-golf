@@ -590,7 +590,9 @@ def main() -> None:
     code = Path(__file__).read_text(encoding="utf-8")
     args = Hyperparameters()
     global zeropower_via_newtonschulz5
-    zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5)
+    compile_enabled = os.environ.get("COMPILE", "0").strip().lower() in {"1", "true", "yes", "on"}
+    if compile_enabled:
+        zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5)
 
     # ── Distributed + CUDA setup ──────────────────────────────────────────────
     if not torch.cuda.is_available():
@@ -648,9 +650,10 @@ def main() -> None:
     for m in base_model.modules():
         if isinstance(m, CastedLinear): m.float()
     restore_low_dim_params_to_fp32(base_model)
-    compiled  = torch.compile(base_model, dynamic=False, fullgraph=False)
-    model: nn.Module = (DDP(compiled, device_ids=[local_rank], broadcast_buffers=False)
-                        if distributed else compiled)
+    model_core = (torch.compile(base_model, dynamic=False, fullgraph=False)
+                  if compile_enabled else base_model)
+    model: nn.Module = (DDP(model_core, device_ids=[local_rank], broadcast_buffers=False)
+                        if distributed else model_core)
 
     n_params = sum(p.numel() for p in base_model.parameters())
     log0(f"model_params:{n_params} (~{n_params/1e6:.2f}M)")
