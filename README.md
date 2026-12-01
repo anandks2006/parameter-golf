@@ -49,6 +49,7 @@ Happy training!
 
 | Run | Score | Author | Summary | Date | Info |
 |-----|------:|--------|---------|------|------|
+| DART: Differential Attention Recurrent Transformer | 1.8522 (reported) | Anand K S | 4-loop shared-weight recurrent transformer; Google Colab T4 experiment; non-record | 2026-03-20 | [info](records/track_non_record_16mb/2026-03-20_DART_DiffAttn_Recurrent/README.md) |
 | 4-Hour Baseline | 1.2074 | Will DePue | Testing unlimited compute, 4 hours on 8xH100 | 2026-03-18 | [info](records/track_non_record_16mb/2026-03-18_Quasi10Bfrom50B_SP1024_9x512_KV4_4h_pgut3/README.md) |
 
 ## Getting Started

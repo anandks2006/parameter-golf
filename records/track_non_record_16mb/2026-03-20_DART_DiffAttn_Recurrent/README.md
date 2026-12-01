@@ -1,117 +1,89 @@
 # DART: Differential Attention Recurrent Transformer
 
-**Author:** Anand K S (https://github.com/anandks2006)  
-**Institution:** Independent, Kerala, India  
-**Track:** Non-record (unlimited compute)  
-**Date:** 2026-03-20  
-**Score:** `val_bpb = 1.85221128`
+**Author:** Anand K S ([GitHub](https://github.com/anandks2006))  
+**Track:** Non-record / unlimited-compute track  
+**Experiment date:** 2026-03-20  
+**Reported final score:** `val_bpb = 1.85221128`  
+**Hardware reported:** Google Colab NVIDIA T4
 
+> **Evidence note:** This is an experimental non-record submission, not an official leaderboard result. The score and run details below are transcribed from the committed `submission.json` and the original experiment notes. The committed `train_log.txt` is empty, so the training trace and reported intermediate validation values cannot currently be independently verified from this repository.
 
-## How I Found The Competition
+## Summary
 
-I came across this competition through my Google feed on March 18, 2026 the same day the competition was launched. I am currently in my 2nd year of BCA (Bachelor of Computer Applications) and I have no formal research background, no GPU, and I have never tried to train models before. But the architecture idea seemed promising and I decided to push forward.
+DART explores a shared-weight recurrent language model: one transformer block is applied repeatedly, with loop-specific parameters and memory/skip mechanisms intended to make successive passes useful. The submitted run used **4 loops and 16 memory tokens**. The source-code defaults are **16 loops and 32 memory tokens**; those defaults describe the intended configuration, not the configuration recorded for the submitted score.
 
----
+The experiment is useful as an architectural exploration. It does **not** establish that the recurrent design outperforms a one-pass baseline, nor does it establish the performance of the intended 16-loop configuration.
 
-## What DART Is
+## Submitted run: recorded configuration
 
-DART is my attempt at a lightweight alternative to the standard approach of stacking many independent layers. Most models work by passing data through 9, 12 or more completely separate blocks, each one a different set of weights doing a different transformation. DART takes a different approach and ie, one block used multiple times in a loop.
+Values in this table come from `submission.json` and the original README. They are reported metadata, not independently re-measured here.
 
-The idea is to get maximum information out of minimum parameters. Instead of paying the full parameter cost for each layer, DART reuses the same block over multiple passes but makes sure each pass brings something new, so the model is not just repeating the same transformation over and over.
+| Setting | Submitted value |
+|---|---:|
+| Run ID | `rlm_v1_t4` |
+| Hardware | Google Colab T4 (free tier) |
+| Model dimension | 512 |
+| Recurrent loops | 4 |
+| Memory tokens | 16 |
+| Sequence length | 256 |
+| Vocabulary size | 1,024 |
+| Training iterations | 2,000 |
+| Batch tokens per step | 32,768 (reported in README) |
+| Training tokens | approximately 65.5 million (32,768 × 2,000; derived) |
+| Model parameters | 3,918,888 (reported in README) |
+| Compressed model bytes | 3,554,683 |
+| Code bytes | 42,197 |
+| Total artifact bytes | 3,596,880 |
+| Reported artifact budget use | 22.5% |
+| Reported final `val_bpb` | 1.85221128 |
+| Reported final `val_loss` | 3.09141515 |
 
-To make each loop meaningfully different, DART uses a couple of methods, they are:
+The recorded artifact total is 3,596,880 bytes, approximately 22.5% of the competition's 16,000,000-byte limit. The artifact-size metadata is not a claim that the run met the official leaderboard's time or reproducibility requirements.
 
-- **Differential Attention V2** — instead of standard attention which can get distracted by irrelevant tokens, DART uses two attention calculations and subtracts one from the other to cancel out the noise. This is from Microsoft Research (2025).
+## Architecture
 
-- **Per-loop low-rank Q delta** — each loop gets a small unique modification to how it processes queries, so loop 1 might focus on basic word patterns while loop 8 focuses on higher-level thinking. This was my own idea for this architecture.The total cost is 65,536 parameters across 4 loops and is a small price for genuine per-loop specialisation. This was my idea for this architecture and I have not seen it applied this way in the literature.
+The implementation in `train_gpt.py` contains the following elements:
 
-- **resid_mix** — each loop applies a learned balance between the current hidden state and the original input. This prevents the hidden state from drifting too far from the input across multiple passes, which can cause the model to lose track of what the original text said.
+- **Shared recurrent block:** one transformer block is reused for each loop.
+- **Differential attention:** two attention paths are combined differentially.
+- **Per-loop low-rank query deltas:** loop-indexed parameters specialize query projections.
+- **Residual mixing:** learned per-loop mixing between the current hidden state and the original input.
+- **Loop embeddings:** a learned loop-position signal.
+- **Memory tokens:** learned tokens are prepended to the sequence and retained through recurrent processing.
+- **U-Net-style skips:** early-loop states are added into later-loop states.
+- **Deep supervision:** a weighted loss is calculated at each loop.
+- **Quantization path:** the script quantizes the trained state dictionary and evaluates an int8/zlib roundtrip.
 
-- **Loop position embeddings** — a small vector added to the hidden state at each loop telling the block which pass number it is on. 
+The script also includes components inherited from the competition baseline, including the Muon optimizer, RMS normalization, a squared-ReLU MLP, and tokenizer-aware BPB evaluation. This list describes code present in the submission; it is not a claim that each component independently improves the result.
 
-- **U-Net skip connections** — the first half of loops save their hidden states, and the second half receives them in reverse order. This lets later loops directly access the raw early representations without them being overwritten.
+## Reported results and limitations
 
-- **QAT (Quantization-Aware Training)** — during training, weights are fake-quantized to simulate the int8 compression that happens at submission time. Specifically, per-row 99.99984th percentile clipping is applied and exactly matching the competition's evaluation quantization. This means the model trains knowing it will be compressed, rather than being surprised by quantization at the end.
+The original experiment notes report the following validation trajectory:
 
-- **From the competition baseline (unchanged)**: relu² MLP, QK RMSNorm before RoPE, per-head q_gain scalar, logit softcap, CastedLinear (fp32 weights with bf16 matmul), Muon optimizer, tokenizer-aware BPB evaluation.
-
-- **Loop dropout(not there in final training)** — during cpu testing, each batch randomly uses a different number of loops. This prevents a training problem where earlier and later loops fight each other over the shared weights. Without this, more loops actually made the model worse and finding and fixing this problem was the most important research discovery I was met with during development also this issue was such a headache to figure out a solution since when I trained initially with various loop number and block number configuration, always the single loop performed better that the one with more loops which made me confused since having more loop should automatically make it perform well and that was my idea in head. And at end I figured it out and unfortunately I missed it out on training and its absence likely costs 0.02-0.05 bpb on the final training.
-
-- **Global Memory tokens** — small learned vectors that carry information across loops, acting like a notepad the model can write to and read from across passes.
-
-- **Deep supervision** — loss is computed after every loop and not just at the final one, so every pass through the block is forced to be useful.
-
-## The result is a model with about 3.9 million parameters — roughly the same as the baseline's parameter count when you account for what those parameters achieve — compressed to 3.5MB, using only 22.5% of the 16MB budget.
-
-## I will be working on making the architecture even better down the line by implementing other existing excellent techniques that will be the model surpass the current issues. 
-
----
-
-## How I Built It
-
-I used Claude, ChatGPT and Gemini throughout the project. I want to be completely honest about the use of AI.
-
-The AI assistants helped me find relevant research papers, and Claude wrote the code, and suggested ideas that support the architecture. But the decisions were mine. I questioned every suggestion, ran every experiment on my laptop cpu and several times disagreed simultaneously with all three AI systems or as I like to call them The Council.
-
-A clear example for the above statement is when early in cpu experiments showed that adding more loops made the model perform worse, all three AI systems told me to drop the recurrent approach entirely and just use a single-pass model. I thought the idea was still sound and kept investigating. Eventually we found the actual cause, it was a gradient conflict problem in shared-weight training and fixed it. Unfortunately the final architecture didn't keep the loop dropout since I forgot to implement it during final training.
-
-The AI council handled the code and finding research papers. My job was to design the architecture by combining existing approaches that I believed will work well together and to push back when the results did not match the theory and suggests fixes. My initial inspiration came from Samsung SAIL Montreal's TinyRecursiveModels and seeing that a tiny model with repeated passes could outperform much larger models on hard reasoning tasks made me want to apply the same philosophy to language modeling for this competition.
-
----
-
-## Training
-
-The hardest part of this project was compute. I spent hours running architecture experiments on my laptop CPU (Ryzen 5500U, 8GB RAM) with small configurations to validate that the design actually learns. Once I was confident the architecture worked, the only GPU option I had was Google Colab's free T4.
-
-The T4 free tier has no guaranteed uptime, disconnects randomly, and gave me around 2-3 hours per session. Without torch.compile (which caused indefinite hangs on T4 with my architecture), each training step took about 2.6 seconds. That meant I could only run 2,000 steps — roughly 65 million tokens of training — before the session limits ran out.
-
-Another issue was that the competition baseline used 10.5 billion tokens. I used about 160 times less. The score gap between DART (1.852) and the baseline (1.224) is almost entirely explained by this, not by the architecture being worse.
-
-If I had run the same number of steps as the baseline on equivalent hardware, our 87-minute T4 run would have taken about 16 seconds on 8×H100s. The 10-minute competition window would have allowed around 73,000 training steps.
-
-**Training configuration:**
-
-| Parameter | Value |
-|---|---|
-| Hardware | Google Colab T4, free tier |
-| Steps | 2,000 |
-| Sequence length | 256 tokens |
-| Batch | 32,768 tokens/step |
-| Total tokens | ~65M |
-| Training time | ~87 minutes |
-| Model parameters | 3,918,888 |
-| Compressed size | 3.55MB (22.5% of 16MB) |
-
----
-
-## Results
-
-| Step | val_bpb |
-|---|---|
+| Step | Reported `val_bpb` |
+|---:|---:|
 | 0 | 4.1040 |
 | 500 | 2.0876 |
 | 1,000 | 1.9957 |
 | 1,500 | 1.9294 |
 | 2,000 | 1.8502 |
-| **Final (int8 roundtrip)** | **1.85221128** |
+| Final int8 roundtrip | 1.85221128 |
 
-The score is improving consistently across the run and had not plateaued at step 2000, suggesting the architecture has room to improve with more training and loop dropout.
+These values are retained as **reported results**. Because `train_log.txt` is empty, they are not independently auditable from the committed run log.
 
----
+The original notes also state:
 
-## What Did Not Work
+- The final submitted run used 4 loops because the 16-loop configuration was too slow for the available T4 setup.
+- The 16-loop configuration was not trained and evaluated at full scale.
+- CPU ablations did not conclusively demonstrate that multiple loops outperform a one-loop model.
+- Loop dropout was explored during CPU experiments but was not present in the final submitted training run.
+- The claimed 0.02–0.05 BPB benefit from loop dropout is an estimate in the original notes, not a measured result for the submitted checkpoint.
 
-**16 loops was too slow**. The architecture was designed to run 16 loops. On T4 without torch.compile, that required 18 seconds per step — too slow to train meaningfully. I reduced to 4 loops. Whether 16 loops outperform 4 loops at full training scale is something I was not able to verify.
+Accordingly, the score should not be used to claim a demonstrated advantage over the competition baseline or a validated improvement from recurrence.
 
-**torch.compile hung indefinitely** on T4 with gradient checkpointing enabled. Disabling it slowed training by about 4×. This is a known compatibility issue on older GPU architectures.
+## Reproducing the recorded configuration
 
-**Loops did not clearly beat 1-loop** in CPU ablation experiments. Loop dropout reduced the performance gap from 0.28 nats to 0.03 nats, but I was not able to run enough steps to definitively prove the recurrent approach is better than a single-pass model. The compute constraints made this impossible to resolve on CPU alone.
-
----
-
-## Reproducibility
-
-**To reproduce the submitted result (2000 steps, reduced config):**
+The following command reproduces the **configuration recorded in `submission.json`**, not a verified bit-for-bit recreation of the original run:
 
 ```bash
 DATA_PATH=/path/to/fineweb10B_sp1024 \
@@ -122,9 +94,17 @@ TRAIN_SEQ_LEN=256 TRAIN_BATCH_TOKENS=32768 \
 ITERATIONS=2000 python train_gpt.py
 ```
 
-Requires a CUDA GPU with at least 6GB VRAM. torch.compile is disabled in this submission due to compatibility issues on T4.
+The dataset shards, tokenizer, exact environment, checkpoint, random state, and original training log are not included here. A new run may therefore produce a different score.
 
-**To evaluate the architecture at full scale (recommended for 8×H100):**
+### Compilation behavior
+
+The original README said compilation was disabled for the T4 run, but the committed script unconditionally called `torch.compile` for both the optimizer's Newton–Schulz function and the model. That was a source/documentation mismatch.
+
+In this revision, compilation is **opt-in** using `COMPILE=1`; the default is disabled to match the documented T4 execution path. This is a reproducibility-oriented code correction, not proof that the original run used this exact revised file. Enable compilation only in an environment where it has been tested.
+
+## Intended larger configuration (not validated)
+
+The original notes proposed this larger experiment:
 
 ```bash
 DATA_PATH=/path/to/fineweb10B_sp1024 \
@@ -136,18 +116,13 @@ ITERATIONS=20000 MAX_WALLCLOCK_SECONDS=600 \
 python train_gpt.py
 ```
 
-This uses the intended 16 loops, full sequence length, and standard batch size.
-The submitted result used 0.6% of this training budget due to free-tier compute
-constraints. The architecture was designed for this config and has not been
-evaluated at full scale.
+This is a proposed configuration only. It has not been established by the committed evidence that it completes, fits the available memory, or achieves a particular score. Do not compare its hypothetical performance with the submitted 4-loop result.
 
----
+## Files and evidence status
 
-## Files
-
-| File | Description |
+| File | Status |
 |---|---|
-| `train_gpt.py` | Training script |
-| `submission.json` | Scores and metadata |
-| `train_log.txt` | Full training log |
-| `README.md` | This document |
+| `train_gpt.py` | Training implementation; compilation is now opt-in |
+| `submission.json` | Recorded run metadata and reported score |
+| `train_log.txt` | Present but empty; does not substantiate the reported step-by-step trace |
+| `README.md` | Experiment description and limitations |
